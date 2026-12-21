@@ -1,5 +1,7 @@
 # PF Modern Template
 
+[![build](https://github.com/tabforgeai/pf-modern-template/actions/workflows/build.yml/badge.svg)](https://github.com/tabforgeai/pf-modern-template/actions/workflows/build.yml)
+
 A modern, production-ready application template built on **PrimeFaces 16**, **Jakarta EE 11**, and **Java 21**.
 
 Beyond the standard rich web application template features — theming, responsive layout, navigation, command palette — this template includes a **generic, event-driven UI component system** for visualizing agent and workflow activity in real time.
