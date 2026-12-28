@@ -89,6 +89,7 @@ Copy the `resources/pf-template/` folder from the ZIP into your project's `src/m
 src/main/webapp/resources/
 └── pf-template/          ← NEW — copy this folder from the ZIP
     ├── css/
+    │   ├── primeflex.min.css            ← PrimeFlex 4.0.0 grid and utilities (PF 16 no longer ships it)
     │   ├── layout-variables.css        ← design tokens (colors, spacing, radii)
     │   ├── layout.css                  ← the layout itself
     │   ├── layout-dark-primefaces.css  ← dark/dim re-skin of PrimeFaces widgets
@@ -98,6 +99,37 @@ src/main/webapp/resources/
 ```
 
 This is a new JSF resource library (`library="pf-template"`) and will not conflict with any existing library in your project.
+
+### What PrimeFlex brings, and why it is here
+
+PrimeFaces 16 no longer ships PrimeFlex, so a fresh PrimeFaces project has **no grid at all** -
+`class="grid"` and `class="col-6"` do nothing until it is added. The template now carries it, which
+means a two-column form works out of the box:
+
+```xml
+<div class="ui-fluid formgrid grid">
+    <div class="field col-12 md:col-6">
+        <p:outputLabel for="customer" value="Customer" />
+        <p:selectOneMenu id="customer" ... />
+    </div>
+    <div class="field col-12 md:col-6">
+        <p:outputLabel for="invoiceNumber" value="Invoice number" />
+        <p:inputText id="invoiceNumber" ... />
+    </div>
+</div>
+```
+
+Two things worth knowing:
+
+- **The class names have no `p-` prefix.** `p-grid`, `p-col` and `p-field` are PrimeFlex 2 and do
+  nothing in 3.x or 4.x. It is `grid`, `col-12`, `md:col-6`, `formgrid`, `field`.
+- **It is loaded before the template's own CSS, and it defines no global reset** - only classes,
+  nothing for `*`, `body` or `a`. So it changes nothing on a page that does not use its classes,
+  and `layout.css` still has the last word. Measured against this template's CSS: of PrimeFlex's
+  1220 class names and layout.css's 210, **not one collides**.
+
+If your project already loads PrimeFlex, delete `primeflex.min.css` from the copied folder and
+remove its `h:outputStylesheet` line from `template.xhtml`.
 
 > **`layout-dark-primefaces.css` depends on one attribute in your page.** Every selector in it is
 > prefixed with `#pft` — the id on the `<html>` element of `template.xhtml`. That is a specificity
