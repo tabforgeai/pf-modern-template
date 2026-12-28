@@ -35,6 +35,11 @@
     </script>
 
     <!-- CSS in <head> — no Flash of Unstyled Content -->
+    <!-- PrimeFlex 4.0.0 (grid + utilities). PrimeFaces 16 no longer ships it, and the class
+         names are unprefixed since v3: grid, col-12, md:col-6, formgrid, field - NOT p-grid.
+         Loaded first on purpose: it defines no global reset, only classes, so nothing changes
+         until a class is used, and the app CSS below still has the last word. -->
+    <h:outputStylesheet name="css/primeflex.min.css"          library="pf-template" />
     <h:outputStylesheet name="css/layout-variables.css"       library="pf-template" />
     <h:outputStylesheet name="css/layout.css"                 library="pf-template" />
     <!-- Recolors stock PrimeFaces components for dark/dim modes; no-op in light -->
