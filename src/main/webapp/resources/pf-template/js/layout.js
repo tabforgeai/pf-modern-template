@@ -905,7 +905,21 @@ const PFTemplate = (() => {
         }
     };
 
-    // ─── Agent Transport (SSE / WebSocket with auto-reconnect) ──
+    // ─── Agent Transport (SSE / WebSocket with bounded auto-reconnect) ──
+    //
+    // The retry here is deliberately BOUNDED, and that is the whole point of this
+    // block. An EventSource whose request is answered with anything that is not an
+    // event stream - most often a redirect to the login page, because the session
+    // died when the application was redeployed - fires onerror at once. With a fixed
+    // delay that turns into an endless request storm from a tab nobody is looking at,
+    // and every one of those requests builds a fresh JSF view on the server.
+    //
+    // Measured in a real server log before this was fixed: 1445 reconnects over 72
+    // minutes from ONE forgotten browser tab, and the same pattern going back months.
+    //
+    // So the delay doubles - 3s, 6s, 12s, 24s, 48s, then a minute at most - the
+    // counter resets the moment a connection actually opens, and after maxRetries the
+    // transport stops and says so rather than knocking forever.
 
     const AgentTransport = {
         _source: null,
@@ -914,49 +928,97 @@ const PFTemplate = (() => {
         _wsUrl: null,
         _sseOpts: {},
         _wsOpts: {},
+        _sseTries: 0,
+        _wsTries: 0,
+
+        /** @returns how long to wait before attempt number `tries`, in milliseconds */
+        _backoff(opts, tries) {
+            const base = opts.reconnectDelay || 3000;
+            const max  = opts.maxReconnectDelay || 60000;
+            return Math.min(base * Math.pow(2, Math.max(0, tries - 1)), max);
+        },
 
         connectSSE(url, opts = {}) {
             this._sseUrl = url;
-            this._sseOpts = { reconnectDelay: 3000, ...opts };
+            this._sseOpts = { reconnectDelay: 3000, maxReconnectDelay: 60000,
+                              maxRetries: 10, ...opts };
+            this._sseTries = 0;
             this._doConnectSSE();
         },
 
         _doConnectSSE() {
             if (this._source) this._source.close();
             this._source = new EventSource(this._sseUrl);
+
+            this._source.onopen = () => {
+                this._sseTries = 0;          // a real connection: start counting over
+            };
             this._source.onmessage = (e) => {
                 try { AgentEventBus.emit(JSON.parse(e.data)); } catch (_) {}
             };
             this._source.onerror = () => {
-                AgentEventBus.emit({ type: 'warning', status: 'warning', title: 'SSE reconnecting…', timestamp: new Date().toISOString() });
                 this._source.close();
-                if (this._sseUrl) setTimeout(() => this._doConnectSSE(), this._sseOpts.reconnectDelay);
+                if (!this._sseUrl) return;   // disconnect() was called; stay down
+
+                this._sseTries++;
+                if (this._sseTries > this._sseOpts.maxRetries) {
+                    this._sseUrl = null;
+                    AgentEventBus.emit({ type: 'warning', status: 'warning',
+                        title: 'Live updates stopped — reload the page to reconnect',
+                        timestamp: new Date().toISOString() });
+                    return;
+                }
+                const wait = this._backoff(this._sseOpts, this._sseTries);
+                AgentEventBus.emit({ type: 'warning', status: 'warning',
+                    title: 'SSE reconnecting in ' + Math.round(wait / 1000) + 's…',
+                    timestamp: new Date().toISOString() });
+                setTimeout(() => this._doConnectSSE(), wait);
             };
         },
 
         connectWebSocket(url, opts = {}) {
             this._wsUrl = url;
-            this._wsOpts = { reconnectDelay: 3000, ...opts };
+            this._wsOpts = { reconnectDelay: 3000, maxReconnectDelay: 60000,
+                             maxRetries: 10, ...opts };
+            this._wsTries = 0;
             this._doConnectWebSocket();
         },
 
         _doConnectWebSocket() {
             if (this._socket) this._socket.close();
             this._socket = new WebSocket(this._wsUrl);
+
+            this._socket.onopen = () => {
+                this._wsTries = 0;
+            };
             this._socket.onmessage = (e) => {
                 try { AgentEventBus.emit(JSON.parse(e.data)); } catch (_) {}
             };
             this._socket.onerror = () => {
-                AgentEventBus.emit({ type: 'warning', status: 'warning', title: 'WebSocket error', timestamp: new Date().toISOString() });
+                AgentEventBus.emit({ type: 'warning', status: 'warning',
+                    title: 'WebSocket error', timestamp: new Date().toISOString() });
             };
             this._socket.onclose = () => {
-                if (this._wsUrl) setTimeout(() => this._doConnectWebSocket(), this._wsOpts.reconnectDelay);
+                if (!this._wsUrl) return;
+
+                this._wsTries++;
+                if (this._wsTries > this._wsOpts.maxRetries) {
+                    this._wsUrl = null;
+                    AgentEventBus.emit({ type: 'warning', status: 'warning',
+                        title: 'Live updates stopped — reload the page to reconnect',
+                        timestamp: new Date().toISOString() });
+                    return;
+                }
+                setTimeout(() => this._doConnectWebSocket(),
+                           this._backoff(this._wsOpts, this._wsTries));
             };
         },
 
         disconnect() {
             this._sseUrl = null;
             this._wsUrl  = null;
+            this._sseTries = 0;
+            this._wsTries  = 0;
             this._source?.close();
             this._socket?.close();
             this._source = null;
